@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ item.candidate_name }} · Interview{% endblock %}
+{% block content %}
+<div class="heading">
+  <div><p class="eyebrow">INTERVIEW SESSION</p><h1>{{ item.candidate_name }}</h1><p>{{ item.get_interview_type_display }} · {{ item.get_difficulty_display }} · {{ item.duration }} minutes</p></div>
+  <span class="badge">{{ item.get_status_display }}</span>
+</div>
+<section class="panel">
+  <div class="live-grid">
+    <div>
+      <video id="interviewer-stream" class="live-video" autoplay playsinline controls></video>
+      <p id="media-mode-hint" class="muted">{% if item.animation_mode == "prerecorded" %}Prerecorded source video/audio over WebRTC{% else %}WebRTC live tracks · video is a static preview until the GPU worker is connected{% endif %}</p>
+    </div>
+    <div>
+      <h2>{{ item.interviewer.name }}</h2>
+      <p>{{ item.get_animation_mode_display }} · {{ item.get_voice_mode_display }}</p>
+      <p class="notice">WebSocket carries WebRTC signaling. Interview audio/video and the candidate microphone use WebRTC media tracks.</p>
+      <p>GPU worker: <b>{{ gpu_status }}</b>{% if gpu_detail %}<br><small>{{ gpu_detail }}</small>{% endif %}</p>
+      {% if item.voice_mode == "original" or item.voice_mode == "clone" %}
+      <audio controls preload="metadata" src="{% url 'interviewer-voice-preview' item.interviewer.pk %}"></audio>
+      {% if item.voice_mode == "clone" %}<p class="muted">Authorized sample preview only. Voice cloning is not connected to an active synthesis model.</p>{% endif %}
+      {% endif %}
+      <p id="webrtc-status" role="status" aria-live="polite">Disconnected</p>
+      <p id="speech-status" role="status" aria-live="polite">Live microphone transcription waiting.</p>
+      {% if item.status == "planned" or item.status == "active" %}
+      <div class="actions">
+        <button class="primary" type="button" id="connect-stream" data-signal-url="/ws/interviews/{{ item.pk }}/signal/">Connect WebRTC</button>
+        <button class="secondary" type="button" id="disconnect-stream" disabled>Disconnect</button>
+        <button class="secondary" type="button" id="toggle-mic" disabled>Mute microphone</button>
+      </div>
+      <p id="turn-status" aria-live="polite">Connect the WebRTC stream to begin.</p>
+      {% if item.voice_mode == "piper" and item.animation_mode != "prerecorded" %}
+      <form id="turn-form" data-respond-url="{% url 'interview-respond' item.pk %}" data-cancel-url="{% url 'interview-cancel-turn' item.pk %}" data-csrf="{{ csrf_token }}" data-opening="{% if item.status == 'planned' %}1{% else %}0{% endif %}">
+        {% csrf_token %}
+        <label for="candidate-answer"><b>Candidate answer</b></label>
+        <textarea id="candidate-answer" name="candidate_answer" rows="4" maxlength="4000" placeholder="Type an answer here, or answer using the connected microphone…" {% if item.status == "planned" %}disabled{% endif %}></textarea>
+        <div class="actions">
+          <button class="primary" id="turn-submit" disabled>{% if item.status == "planned" %}Begin interview{% else %}Send answer{% endif %}</button>
+          <button class="secondary" type="button" id="turn-cancel" disabled>Stop response</button>
+        </div>
+      </form>
+      {% endif %}
+      <form method="post" class="end-session">{% csrf_token %}<button class="danger-button" name="action" value="finish">End interview</button></form>
+      {% endif %}
+    </div>
+  </div>
+</section>
+<section class="panel"><h2>Transcript</h2><p id="live-turn" aria-live="polite"></p>{% for msg in item.messages.all %}<p><b>{{ msg.get_speaker_display }}</b>: {{ msg.message }}</p>{% empty %}<p class="empty">No transcript messages yet.</p>{% endfor %}</section>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/interview.js' %}" defer></script>{% endblock %}

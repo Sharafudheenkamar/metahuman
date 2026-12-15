@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block title %}Sign in · AI Human Interviewer{% endblock %}{% block content %}<section class="panel narrow"><p class="eyebrow">LOCAL DEVELOPMENT</p><h1>Sign in</h1><p>Use your Django administrator account.</p><form method="post">{% csrf_token %}{{ form.as_p }}<button class="primary">Sign in</button></form></section>{% endblock %}

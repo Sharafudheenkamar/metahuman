@@ -1,0 +1,7 @@
+Django==5.2.20
+Pillow==13.0.0
+piper-tts==1.9.1
+requests==2.34.2
+channels==4.3.2
+daphne==4.2.3
+aiortc==1.17.2
