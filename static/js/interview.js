@@ -123,7 +123,7 @@
   function waitForIceGathering(pc) {
     if (pc.iceGatheringState === 'complete') return Promise.resolve();
     return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Timed out while gathering network candidates.')), 15000);
+      const timeout = setTimeout(resolve, 3000);
       const changed = () => {
         if (pc.iceGatheringState === 'complete') {
           clearTimeout(timeout);
@@ -136,8 +136,18 @@
   }
 
   function send(message) {
-    if (!socket || socket.readyState !== WebSocket.OPEN) throw new Error('Signaling connection is not open.');
+    if (!socket || socket.readyState !== 1) {
+      throw new Error(`Signaling connection is not open (state ${socket?.readyState ?? 'missing'}).`);
+    }
     socket.send(JSON.stringify(message));
+  }
+
+  async function waitForSignalingOpen() {
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      if (socket?.readyState === 1) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('Timed out waiting for signaling WebSocket to open.');
   }
 
   async function handleSignal(message) {
@@ -186,6 +196,19 @@
         remoteStream.addTrack(event.track);
         video.play().catch(() => { status.textContent = 'Stream connected. Press play on the video to start playback.'; });
       });
+      peer.addEventListener('icecandidate', (event) => {
+        if (!event.candidate) return;
+        try {
+          send({
+            type: 'ice-candidate',
+            candidate: {
+              candidate: event.candidate.candidate,
+              sdpMid: event.candidate.sdpMid,
+              sdpMLineIndex: event.candidate.sdpMLineIndex,
+            },
+          });
+        } catch (_) {}
+      });
       peer.addEventListener('connectionstatechange', () => {
         if (peer) status.textContent = `WebRTC ${peer.connectionState}`;
         if (peer?.connectionState === 'connected') {
@@ -218,17 +241,16 @@
       });
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
-      await waitForIceGathering(peer);
       const prepared = parseIceCandidates(peer.localDescription.sdp);
       send({type: 'offer', sdpType: peer.localDescription.type, sdp: prepared.sdp, candidates: prepared.candidates});
       status.textContent = 'Offer sent. Establishing media tracks…';
     } catch (error) {
-      status.textContent = error.message;
-      await disconnect();
+      status.textContent = `Connection error: ${error.message}`;
+      await disconnect(true);
     }
   }
 
-  async function disconnect() {
+  async function disconnect(preserveStatus = false) {
     setTurnEnabled(false);
     clearTimeout(recognitionRestartTimer);
     clearTimeout(recognitionFinalTimer);
@@ -237,7 +259,7 @@
     recognizing = false;
     setSpeechStatus('Live transcription stopped.');
     if (activeTurn) await stopTurn();
-    if (socket?.readyState === WebSocket.OPEN) {
+    if (socket?.readyState === 1) {
       try { send({type: 'close'}); } catch (_) {}
       socket.close();
     }
@@ -252,7 +274,7 @@
     connectButton.disabled = false;
     disconnectButton.disabled = true;
     micButton.disabled = true;
-    status.textContent = 'Disconnected';
+    if (!preserveStatus) status.textContent = 'Disconnected';
   }
 
   async function stopTurn() {

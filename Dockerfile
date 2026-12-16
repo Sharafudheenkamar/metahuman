@@ -21,4 +21,4 @@ COPY . /app
 
 EXPOSE 8010
 
-CMD ["sh", "-c", "python manage.py migrate --noinput && python -m daphne config.asgi:application --bind 0.0.0.0 --port 8010"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py collectstatic --noinput && python -m daphne config.asgi:application --bind 0.0.0.0 --port 8010"]

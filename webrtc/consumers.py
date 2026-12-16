@@ -27,7 +27,6 @@ def _ice_candidates(sdp):
             media_id = line[6:]
         elif line.startswith("a=candidate:"):
             result.append({"candidate": line[2:], "sdpMid": media_id, "sdpMLineIndex": media_index})
-            continue
         elif line == "a=end-of-candidates":
             continue
         output.append(line)
@@ -67,6 +66,9 @@ class InterviewSignalingConsumer(AsyncJsonWebsocketConsumer):
         self.interview_id = self.scope["url_route"]["kwargs"]["interview_id"]
         self.session = None
         self.peer = None
+        self.candidate_track = None
+        self.pending_ice_candidates = []
+        self.remote_description_set = False
         self.media_player = None
         self.extra_player = None
         self.candidate_tasks = set()
@@ -166,6 +168,10 @@ class InterviewSignalingConsumer(AsyncJsonWebsocketConsumer):
                     await self._cleanup_peer()
 
             await peer.setRemoteDescription(RTCSessionDescription(sdp=sdp, type="offer"))
+            self.remote_description_set = True
+            for candidate_data in self.pending_ice_candidates:
+                await peer.addIceCandidate(_aiortc_candidate(candidate_data))
+            self.pending_ice_candidates.clear()
             remote_candidates = content.get("candidates", [])
             if len(remote_candidates) > 100:
                 raise ValueError("Too many ICE candidates.")
@@ -175,6 +181,10 @@ class InterviewSignalingConsumer(AsyncJsonWebsocketConsumer):
 
             answer = await peer.createAnswer()
             await peer.setLocalDescription(answer)
+            for _ in range(50):
+                if peer.iceGatheringState == "complete":
+                    break
+                await asyncio.sleep(0.1)
             answer_sdp, candidates = _ice_candidates(peer.localDescription.sdp)
             self.session = WebRTCSession(
                 interview_id=self.interview_id,
@@ -197,6 +207,9 @@ class InterviewSignalingConsumer(AsyncJsonWebsocketConsumer):
 
     async def _handle_candidate(self, data):
         if self.peer is None or not data:
+            return
+        if not self.remote_description_set:
+            self.pending_ice_candidates.append(data)
             return
         try:
             await self.peer.addIceCandidate(_aiortc_candidate(data))
